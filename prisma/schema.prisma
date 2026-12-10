@@ -1,0 +1,126 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  AWAITING_VERIFICATION
+  PAYMENT_REJECTED
+  PAID
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum PaymentMethod {
+  BANK_TRANSFER
+  EWALLET
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(CUSTOMER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  orders              Order[]              @relation("CustomerOrders")
+  verifiedPayments    Payment[]            @relation("PaymentVerifier")
+  deliveries          Delivery[]           @relation("DeliveryAdmin")
+  statusChanges       OrderStatusHistory[] @relation("HistoryActor")
+
+  @@index([role, createdAt])
+}
+
+model Order {
+  id              String      @id @default(cuid())
+  orderNumber     String      @unique
+  userId          String
+  gameUserId      String
+  gameServerId    String
+  diamondAmount   Int
+  pricePerDiamond Int         @default(1000)
+  totalPrice      Int
+  status          OrderStatus @default(PENDING_PAYMENT)
+  customerNote    String?     @db.Text
+  adminNote       String?     @db.Text
+  paidAt          DateTime?
+  deliveredAt     DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  user      User                 @relation("CustomerOrders", fields: [userId], references: [id], onDelete: Cascade)
+  payments  Payment[]
+  delivery  Delivery?
+  history   OrderStatusHistory[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
+model Payment {
+  id               String        @id @default(cuid())
+  orderId          String
+  method           PaymentMethod
+  amount           Int
+  proofPath        String
+  proofMimeType    String
+  proofOriginalName String?
+  status           PaymentStatus @default(PENDING)
+  note             String?       @db.Text
+  verifiedById     String?
+  verifiedAt       DateTime?
+  createdAt        DateTime      @default(now())
+
+  order      Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  verifiedBy User?  @relation("PaymentVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Delivery {
+  id          String   @id @default(cuid())
+  orderId     String   @unique
+  deliveredById String
+  note        String?  @db.Text
+  createdAt   DateTime @default(now())
+
+  order       Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  deliveredBy User  @relation("DeliveryAdmin", fields: [deliveredById], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+}
+
+model OrderStatusHistory {
+  id        String      @id @default(cuid())
+  orderId   String
+  status    OrderStatus
+  note      String?     @db.Text
+  actorId   String?
+  actorRole Role?
+  createdAt DateTime    @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor User? @relation("HistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+}
